@@ -30,7 +30,7 @@ def og_image_tags(og_key, alt):
             f'<meta name="twitter:image" content="{url}">\n'
             f'<meta name="twitter:image:alt" content="{a}">')
 
-def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None):
+def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None, noindex=False):
     t = html.escape(title)
     d = html.escape(desc)
     img = og_image_tags(og_key, title.replace(' | HoopsMatic', ''))
@@ -46,11 +46,14 @@ def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None):
     # site name stays its H1. Every other page renders its own H1 in app.js, so
     # there the site name is a plain div styled exactly like the old H1.
     site_tag = 'h1' if kind == 'home' else 'div class="site-name"'
+    # Player and coach pages render client-side and look near-identical to
+    # Google before JS runs, so they are kept out of the index (links still followed).
+    robots = '<meta name="robots" content="noindex, follow">\n' if noindex else ''
     site_name = f'<{site_tag}><a href="{root}index.html">{SITE}</a></{site_tag.split()[0]}>'
     return f'''<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+{robots}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{t}</title>
 <meta name="description" content="{d}">
@@ -288,9 +291,12 @@ def main():
                             f'({best["season"]}).')
             write(os.path.join(DOCS, folder, f'{e["slug"]}.html'), shell(
                 title=title + SUF, desc=desc, canonical=f'{BASE}/{folder}/{e["slug"]}.html',
-                kind=kind, key=e['k'], root='../', nav_on=folder, og_key=f'{folder}/{e["slug"]}'))
-            urls.append(f'{BASE}/{folder}/{e["slug"]}.html'); n += 1
-            data_for[urls[-1]] = f'e/{e["k"]}.json'
+                kind=kind, key=e['k'], root='../', nav_on=folder, og_key=f'{folder}/{e["slug"]}',
+                noindex=kind in ('player', 'coach'))); n += 1
+            # noindexed player/coach pages stay out of the sitemap
+            if kind == 'team':
+                urls.append(f'{BASE}/{folder}/{e["slug"]}.html')
+                data_for[urls[-1]] = f'e/{e["k"]}.json'
 
     # ---- sitemap + 404
     with open(os.path.join(DOCS, 'sitemap.xml'), 'w', encoding='utf-8') as f:
