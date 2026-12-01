@@ -31,6 +31,18 @@ def norm_name(s):
     s = re.sub(r'[^a-z ]', '', s)
     return re.sub(r'\s+', ' ', s).strip()
 
+# Lower-case words that can sit inside a real person's name ("Luc Mbah a Moute").
+NAME_PARTICLES = {'a', 'al', 'da', 'de', 'del', 'della', 'der', 'di', 'do', 'dos', 'du',
+                  'el', 'la', 'le', 'van', 'von', 'y'}
+
+def looks_like_person(name):
+    """False for cells that hold several names or a phrase, not one person:
+    "Randy Foye & Mike Miller", "Barton/Morris", "Nets not trading stars"."""
+    if re.search(r'[&/,;]', name):
+        return False
+    return all(w[0].isupper() or not w[0].isalpha() or w in NAME_PARTICLES
+               for w in name.split())
+
 def parse_pct(s):
     s = s.strip().rstrip('%')
     if not s:
@@ -210,13 +222,17 @@ def main():
                 ent_extra.setdefault(key, {'abbr': ab, 'nbaTeamId': TEAM_IDS[ab]})
         elif t in ('player', 'coach'):
             name = raw
+            several = False                        # cell names more than one person
             if t == 'player' and ',' in name:      # "Sergio Llull, Real Madrid"
                 name, affil = [x.strip() for x in name.split(',', 1)]
                 if affil.count(',') >= 1:          # messy multi-name rows stay as text
                     name, affil = raw, None
+                    several = True
             text_out = name                        # affiliation shown separately
             name = aliases.get(name, name)
-            if t == 'player' and name in pid_by_name:
+            if several or (name not in pid_by_name and not looks_like_person(name)):
+                pass                               # shown as plain text, no entity page
+            elif t == 'player' and name in pid_by_name:
                 pid, nba_name = pid_by_name[name]
                 key = f'p{pid}'
                 disp = nba_name
