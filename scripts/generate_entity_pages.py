@@ -8,6 +8,7 @@ team/coach page from docs/data/*.json. Stdlib only.
 import json, os, html, shutil, collections, sys, re, hashlib, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qlabels import short_label
+from prerender import Renderer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, 'docs')
@@ -30,7 +31,9 @@ def og_image_tags(og_key, alt):
             f'<meta name="twitter:image" content="{url}">\n'
             f'<meta name="twitter:image:alt" content="{a}">')
 
-def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None, noindex=False):
+NOSCRIPT_MAIN = '<main id="app"><noscript>This site needs JavaScript to render the survey data.</noscript></main>'
+
+def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None, noindex=False, body=None):
     t = html.escape(title)
     d = html.escape(desc)
     img = og_image_tags(og_key, title.replace(' | HoopsMatic', ''))
@@ -49,6 +52,9 @@ def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None, no
     # Player and coach pages render client-side and look near-identical to
     # Google before JS runs, so they are kept out of the index (links still followed).
     robots = '<meta name="robots" content="noindex, follow">\n' if noindex else ''
+    # body: the page's survey content, pre-rendered (scripts/prerender.py) so it is
+    # in the HTML before JavaScript runs. app.js redraws the same markup on load.
+    main = NOSCRIPT_MAIN if body is None else f'<main id="app">{body}</main>'
     site_name = f'<{site_tag}><a href="{root}index.html">{SITE}</a></{site_tag.split()[0]}>'
     return f'''<!DOCTYPE html>
 <html lang="en">
@@ -84,7 +90,7 @@ def shell(*, title, desc, canonical, kind, key, root, nav_on='', og_key=None, no
 <p class="strap">{N_YEARS} years of the NBA.com GM Survey, <b>cross-referenced</b> by player, team, coach, question and season.</p>
 </div>
 <nav class="tabs">{nav}</nav>
-<main id="app"><noscript>This site needs JavaScript to render the survey data.</noscript></main>
+{main}
 </div>
 <footer class="site-foot"><div class="inner">
 <span>{SITE}</span>
@@ -126,6 +132,10 @@ def sitemap_lastmod(urls, data_for, data):
         # subpages (one H1 per page, same look). Hash it as the old <h1> so that
         # markup-only change doesn't move every page's <lastmod>.
         page = re.sub(r'<div class="site-name">(<a [^>]*>.*?</a>)</div>', r'<h1>\1</h1>', page)
+        # The pre-rendered survey content in <main id="app"> is drawn from the same
+        # data JSON hashed below, so hash the page as the old empty shell: adding
+        # the pre-render doesn't move every <lastmod>; a data change still does.
+        page = re.sub(r'<main id="app">.*?</main>', lambda m: NOSCRIPT_MAIN, page, flags=re.S)
         h.update(page.encode('utf-8'))
         df = data_for.get(u)
         if df and os.path.exists(os.path.join(data, df)):
@@ -171,6 +181,13 @@ def main():
         return f'{n} {one if n == 1 else many}'
 
     ents = ix['entities']
+    try:
+        face = load('face_fill.json')
+    except (OSError, ValueError):
+        face = {}
+    sm = load('slugmap.json')
+    top_render = Renderer('', face, sm, ix)      # pages at the site root
+    sub_render = Renderer('../', face, sm, ix)   # pages one folder down
     disp = {e['k']: e['name'] for kind in ('players', 'coaches', 'teams') for e in ents[kind]}
 
     # ---- top-level pages
@@ -179,7 +196,8 @@ def main():
         desc=f'Every answer to every question in the annual NBA.com GM Survey, {first} to {latest}: '
              'MVP and title picks, best players by position, coaches and more, searchable by '
              'player, team, coach, question and season.',
-        canonical=f'{BASE}/', kind='home', key=None, root='', nav_on='home', og_key='home')); n += 1
+        canonical=f'{BASE}/', kind='home', key=None, root='', nav_on='home', og_key='home',
+        body=top_render.home(load('highlights.json')))); n += 1
 
     lists = [
         ('seasons', f'Every NBA GM Survey, {first} to {latest}',
@@ -218,7 +236,7 @@ def main():
             title=f'{s} NBA GM Survey results: all {c["nQ"]} questions and answers{SUF}',
             desc=f'Full results of the {s} NBA GM Survey, every question and every answer. {picks}'.strip(),
             canonical=f'{BASE}/seasons/{s}.html', kind='season', key=s, root='../',
-            nav_on='seasons', og_key=f'seasons/{s}'))
+            nav_on='seasons', og_key=f'seasons/{s}', body=sub_render.season(load('s', f'{s}.json'))))
         urls.append(f'{BASE}/seasons/{s}.html'); n += 1
         data_for[urls[-1]] = f's/{s}.json'
 
@@ -245,7 +263,7 @@ def main():
         write(os.path.join(DOCS, 'questions', f'{q["slug"]}.html'), shell(
             title=title + SUF, desc=' '.join(bits),
             canonical=f'{BASE}/questions/{q["slug"]}.html', kind='question', key=q['slug'],
-            root='../', nav_on='questions', og_key=f'questions/{q["slug"]}'))
+            root='../', nav_on='questions', og_key=f'questions/{q["slug"]}', body=sub_render.question(qd)))
         urls.append(f'{BASE}/questions/{q["slug"]}.html'); n += 1
         data_for[urls[-1]] = f'q/{q["slug"]}.json'
 
@@ -292,7 +310,8 @@ def main():
             write(os.path.join(DOCS, folder, f'{e["slug"]}.html'), shell(
                 title=title + SUF, desc=desc, canonical=f'{BASE}/{folder}/{e["slug"]}.html',
                 kind=kind, key=e['k'], root='../', nav_on=folder, og_key=f'{folder}/{e["slug"]}',
-                noindex=kind in ('player', 'coach'))); n += 1
+                noindex=kind in ('player', 'coach'),
+                body=sub_render.team(dd) if kind == 'team' else None)); n += 1
             # noindexed player/coach pages stay out of the sitemap
             if kind == 'team':
                 urls.append(f'{BASE}/{folder}/{e["slug"]}.html')

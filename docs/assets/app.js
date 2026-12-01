@@ -401,9 +401,11 @@
             if (kind === 'team') extra.teamId = TEAM_IDS[(a.e || '').slice(2)];
             var av = avatarHTML(kind || 'player', name, extra);
             var more = w.top.length > 1 ? ' <span class="note-flag">tie</span>' : '';
+            // the winner's name goes to the winner's own page when there is one
+            var nmHref = kind && sm.entSlug[a.e] ? entURL(kind, sm.entSlug[a.e]) : qURL(w.slug);
             return '<div class="card win-card">' + av +
               '<div><div class="q"><a href="' + qURL(w.slug) + '">' + esc(w.q) + '</a></div>' +
-              '<a class="nm" href="' + qURL(w.slug) + '">' + esc(a.t) + more + '</a></div>' +
+              '<a class="nm" href="' + nmHref + '">' + esc(a.t) + more + '</a></div>' +
               '<div class="pc">' + (a.pct != null ? a.pct + '%' : '') + '</div></div>';
           }).join('');
           winHTML += '</div>';
